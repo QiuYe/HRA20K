@@ -87,6 +87,32 @@ pub fn start() {
         Ok(_) => {}
         Err(error) => log::error!("Could not start the paste watcher: {error}"),
     }
+    match thread::Builder::new()
+        .name("vera20k-lifecycle".to_owned())
+        .spawn(watch_lifecycle)
+    {
+        Ok(_) => {}
+        Err(error) => log::error!("Could not start the lifecycle watcher: {error}"),
+    }
+}
+
+/// ArkTS's `EntryAbility` writes foreground/background here from `onForeground`
+/// and `onBackground`. A backgrounded VERA would otherwise keep simulating,
+/// rendering and playing music; forward the edge so the loop pauses and the
+/// audio gate silences its outputs.
+fn watch_lifecycle() {
+    let path = files_dir().join("vera20k.lifecycle");
+    let mut foreground = true;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let now = !text.trim().eq_ignore_ascii_case("background");
+            if now != foreground {
+                foreground = now;
+                winit::platform::ohos::send_lifecycle(foreground);
+            }
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
 }
 
 /// ArkTS cannot hand the native game a value directly, so it publishes the

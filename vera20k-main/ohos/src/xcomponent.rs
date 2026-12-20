@@ -9,7 +9,7 @@ use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use winit::event::{ElementState, MouseButton};
+use winit::event::{ElementState, MouseButton, TouchPhase};
 use winit::keyboard::ModifiersState;
 use winit::platform::ohos::{self, OhosEvent, OhosSurfaceInfo};
 
@@ -239,7 +239,6 @@ static MOUSE_CALLBACK: OH_NativeXComponent_MouseEvent_Callback = OH_NativeXCompo
 };
 static FIRST_MOUSE_EVENT: AtomicBool = AtomicBool::new(true);
 static FIRST_TOUCH_EVENT: AtomicBool = AtomicBool::new(true);
-static TOUCH_PRESSED: AtomicBool = AtomicBool::new(false);
 static FIRST_KEY_EVENT: AtomicBool = AtomicBool::new(true);
 static PRESSED_BUTTONS: AtomicU8 = AtomicU8::new(0);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
@@ -435,7 +434,6 @@ unsafe extern "C" fn on_mouse_event(component: *mut OH_NativeXComponent, window:
         MOUSE_ACTION_MOVE => ohos::send_event(OhosEvent::CursorMoved { x, y }),
         MOUSE_ACTION_CANCEL => {
             release_pressed_buttons();
-            release_touch_left();
         }
         _ => {}
     }
@@ -445,10 +443,9 @@ unsafe extern "C" fn on_hover_event(_component: *mut OH_NativeXComponent, is_hov
     ohos::send_event(OhosEvent::Hover(is_hover));
 }
 
-/// Touch has no native winit event on this platform, so a finger drives the
-/// same synthetic pointer the mouse does: movement follows the contact, and a
-/// press covers the contact from down to up. A tap therefore lands wherever
-/// the finger lands, instead of ArkUI's default click in the middle.
+/// Touch contacts are forwarded as winit touch events; the engine's touch
+/// mapper turns them into taps, long-press right clicks, select drags and
+/// two-finger pans/pinches.
 unsafe extern "C" fn on_touch_event(component: *mut OH_NativeXComponent, window: *mut c_void) {
     let mut event = OH_NativeXComponent_TouchEvent::zeroed();
     // SAFETY: both handles come from the XComponent callback, and `event`
@@ -467,36 +464,40 @@ unsafe extern "C" fn on_touch_event(component: *mut OH_NativeXComponent, window:
             event.num_points
         );
     }
-    // Touch x/y share the surface-pixel space measured for the mouse callback.
-    let x = event.x;
-    let y = event.y;
-    match event.r#type {
-        TOUCH_DOWN => {
-            ensure_input_focus();
-            ohos::send_event(OhosEvent::CursorMoved { x, y });
-            TOUCH_PRESSED.store(true, Ordering::Relaxed);
-            let bit = button_bit(MouseButton::Left);
-            if PRESSED_BUTTONS.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-                ohos::send_event(OhosEvent::MouseButton { button: MouseButton::Left, pressed: true });
-            }
+    ensure_input_focus();
+    let touch_phase = |kind: i32| match kind {
+        TOUCH_DOWN => Some(TouchPhase::Started),
+        TOUCH_MOVE => Some(TouchPhase::Moved),
+        TOUCH_UP => Some(TouchPhase::Ended),
+        TOUCH_CANCEL => Some(TouchPhase::Cancelled),
+        _ => None,
+    };
+    let count = (event.num_points as usize).min(event.touch_points.len());
+    let mut sent = false;
+    for point in &event.touch_points[..count] {
+        if point.id < 0 {
+            continue;
         }
-        TOUCH_MOVE => ohos::send_event(OhosEvent::CursorMoved { x, y }),
-        TOUCH_UP => {
-            ohos::send_event(OhosEvent::CursorMoved { x, y });
-            release_touch_left();
+        if let Some(phase) = touch_phase(point.r#type) {
+            ohos::send_event(OhosEvent::Touch {
+                id: point.id as u64,
+                phase,
+                x: point.x,
+                y: point.y,
+            });
+            sent = true;
         }
-        TOUCH_CANCEL => release_touch_left(),
-        _ => {}
     }
-}
-
-fn release_touch_left() {
-    if !TOUCH_PRESSED.swap(false, Ordering::Relaxed) {
-        return;
-    }
-    let bit = button_bit(MouseButton::Left);
-    if PRESSED_BUTTONS.fetch_and(!bit, Ordering::Relaxed) & bit != 0 {
-        ohos::send_event(OhosEvent::MouseButton { button: MouseButton::Left, pressed: false });
+    // Some deliveries report the action only at the event level.
+    if !sent && event.id >= 0 {
+        if let Some(phase) = touch_phase(event.r#type) {
+            ohos::send_event(OhosEvent::Touch {
+                id: event.id as u64,
+                phase,
+                x: event.x,
+                y: event.y,
+            });
+        }
     }
 }
 
@@ -561,6 +562,9 @@ unsafe extern "C" fn on_focus(_component: *mut OH_NativeXComponent, _window: *mu
     log::info!("XComponent focused");
     FOCUSED.store(true, Ordering::Relaxed);
     key_state().lock().unwrap().pressed.clear();
+    // Coming back from the launcher or another app: the surface is visible
+    // again and the audio gate may resume.
+    ohos::send_event(OhosEvent::Occluded(false));
     ohos::send_event(OhosEvent::Focus(true));
 }
 
@@ -571,7 +575,10 @@ unsafe extern "C" fn on_blur(_component: *mut OH_NativeXComponent, _window: *mut
     // Clear the press masks too: a click held across the switch would
     // otherwise suppress the next press as a duplicate until it is released.
     release_pressed_buttons();
-    release_touch_left();
+    // Home / another app steals the XComponent's focus. Treat that as hidden
+    // so the redraw loop parks; keep Focus(false) for input, audio and the
+    // configured single-player freeze.
+    ohos::send_event(OhosEvent::Occluded(true));
     ohos::send_event(OhosEvent::Focus(false));
 }
 

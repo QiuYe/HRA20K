@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use smol_str::SmolStr;
 
-use crate::event::{ElementState, Ime, MouseButton};
+use crate::event::{ElementState, Ime, MouseButton, TouchPhase};
 use crate::keyboard::{
     Key, KeyCode, KeyEvent, KeyEventExtra, KeyLocation, ModifiersState, NamedKey, PhysicalKey,
 };
@@ -33,6 +33,12 @@ pub enum OhosEvent {
     RedrawRequested,
     /// Pointer position in the surface's pixels.
     CursorMoved { x: f32, y: f32 },
+    /// One touch contact in the surface's pixels.
+    Touch { id: u64, phase: TouchPhase, x: f32, y: f32 },
+    /// The ability entered (`foreground = false`) or left the foreground.
+    Lifecycle { foreground: bool },
+    /// The window's surface is covered / revealed (background or system UI).
+    Occluded(bool),
     MouseButton { button: MouseButton, pressed: bool },
     MouseWheel { dx: f32, dy: f32 },
     /// A raw XComponent key event; [`key_event`] turns it into a `KeyEvent`.
@@ -108,6 +114,12 @@ pub fn latest_surface() -> Option<OhosSurfaceInfo> {
 
 /// Forwards an event to the running game loop, if there is one. The sink is
 /// called without the bridge lock held because it reads the surface back.
+/// Sent by the app's lifecycle watcher when the ability goes to the background
+/// or returns.
+pub fn send_lifecycle(foreground: bool) {
+    send_event(OhosEvent::Lifecycle { foreground });
+}
+
 pub fn send_event(event: OhosEvent) {
     let sink = bridge().lock().unwrap().sink.clone();
     if let Some(sink) = sink {

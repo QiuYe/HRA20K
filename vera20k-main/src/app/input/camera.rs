@@ -179,7 +179,7 @@ pub fn restore_tactical_view(
 
 /// Keep the saved view distance while any available zoom control is enabled.
 pub fn player_zooms(settings: &RetailOptionsProfile) -> bool {
-    settings.mouse_wheel_zoom() || (cfg!(target_os = "android") && settings.pinch_zoom())
+    settings.mouse_wheel_zoom() || (cfg!(any(target_os = "android", target_env = "ohos")) && settings.pinch_zoom())
 }
 
 /// Restore the local camera transaction before the map-specific clamp. The
@@ -2347,7 +2347,7 @@ pub fn apply_touch_pinch(
     {
         return;
     }
-    let pinch = if cfg!(target_os = "android") && settings.pinch_zoom() {
+    let pinch = if cfg!(any(target_os = "android", target_env = "ohos")) && settings.pinch_zoom() {
         pinch
     } else {
         crate::app::input::touch::Pinch {

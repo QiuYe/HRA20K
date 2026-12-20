@@ -82,9 +82,18 @@ impl Config {
     /// (`[VERA] PauseOnFocusLoss`, `WindowFocus`); off without a
     /// config.
     pub fn pauses_on_focus_loss(&self) -> bool {
-        self.game_config
-            .as_ref()
-            .is_some_and(|config| config.gameplay.pause_on_focus_loss)
+        #[cfg(target_env = "ohos")]
+        {
+            // A tablet app switching away is a real background, not an alt-tab:
+            // freeze single-player matches and pause window movies by default.
+            true
+        }
+        #[cfg(not(target_env = "ohos"))]
+        {
+            self.game_config
+                .as_ref()
+                .is_some_and(|config| config.gameplay.pause_on_focus_loss)
+        }
     }
 }
 

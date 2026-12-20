@@ -15,7 +15,7 @@ use crate::application::ApplicationHandler;
 use crate::dpi::PhysicalSize;
 use crate::error::{EventLoopError, OsError};
 use crate::dpi::PhysicalPosition;
-use crate::event::{DeviceId, MouseScrollDelta, StartCause, TouchPhase, WindowEvent};
+use crate::event::{DeviceId, MouseScrollDelta, StartCause, Touch, TouchPhase, WindowEvent};
 use crate::monitor::MonitorHandle;
 use crate::platform::ohos::{self, OhosEvent, OhosSurfaceInfo};
 use crate::window::{default_monitor, CustomCursor, CustomCursorSource, Window, WindowAttributes, WindowId};
@@ -455,6 +455,37 @@ impl<T: 'static> EventLoop<T> {
                             );
                         }
                     }
+                    LoopMsg::Ohos(OhosEvent::Touch { id, phase, x, y }) => {
+                        if let Some(window) = self.shared.window() {
+                            app.window_event(
+                                &active,
+                                window.id(),
+                                WindowEvent::Touch(Touch {
+                                    device_id: DeviceId::dummy(),
+                                    phase,
+                                    location: PhysicalPosition::new(x as f64, y as f64),
+                                    force: None,
+                                    id,
+                                }),
+                            );
+                        }
+                    }
+                    LoopMsg::Ohos(OhosEvent::Lifecycle { foreground }) => {
+                        if let Some(window) = self.shared.window() {
+                            let id = window.id();
+                            // Park the redraw loop first on the way out, wake it
+                            // first on the way in; then focus applies the audio
+                            // gate and (with pause_on_focus_loss) the game pause.
+                            let events = if foreground {
+                                [WindowEvent::Occluded(false), WindowEvent::Focused(true)]
+                            } else {
+                                [WindowEvent::Occluded(true), WindowEvent::Focused(false)]
+                            };
+                            for event in events {
+                                app.window_event(&active, id, event);
+                            }
+                        }
+                    }
                     LoopMsg::Ohos(OhosEvent::MouseWheel { dx, dy }) => {
                         if let Some(window) = self.shared.window() {
                             app.window_event(
@@ -487,6 +518,11 @@ impl<T: 'static> EventLoop<T> {
                     LoopMsg::Ohos(OhosEvent::Ime(ime)) => {
                         if let Some(window) = self.shared.window() {
                             app.window_event(&active, window.id(), WindowEvent::Ime(ime));
+                        }
+                    }
+                    LoopMsg::Ohos(OhosEvent::Occluded(occluded)) => {
+                        if let Some(window) = self.shared.window() {
+                            app.window_event(&active, window.id(), WindowEvent::Occluded(occluded));
                         }
                     }
                     LoopMsg::Ohos(OhosEvent::RedrawRequested) => self.shared.request_redraw(),

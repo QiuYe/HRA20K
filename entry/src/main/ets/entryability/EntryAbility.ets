@@ -2,6 +2,7 @@ import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.Ab
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { fileIo } from '@kit.CoreFileKit';
 
 const DOMAIN = 0x0000;
 
@@ -13,6 +14,22 @@ export default class EntryAbility extends UIAbility {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
+    this.publishLifecycle(true);
+  }
+
+  // The engine watches this file: on background it parks rendering and (in a
+  // single-player match) freezes the simulation and silences audio; foreground
+  // resumes them. Fresh launch always starts as foreground.
+  private publishLifecycle(foreground: boolean): void {
+    try {
+      const path = this.context.getApplicationContext().filesDir + '/vera20k.lifecycle';
+      const file = fileIo.openSync(path,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      fileIo.writeSync(file.fd, foreground ? 'foreground\n' : 'background\n');
+      fileIo.closeSync(file);
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'lifecycle signal failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   onDestroy(): void {
@@ -51,10 +68,12 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     // Ability has brought to foreground
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
+    this.publishLifecycle(true);
   }
 
   onBackground(): void {
     // Ability has back to background
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
+    this.publishLifecycle(false);
   }
 }

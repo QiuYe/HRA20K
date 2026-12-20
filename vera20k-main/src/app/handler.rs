@@ -3252,7 +3252,7 @@ impl ApplicationHandler for App {
         // mouse events its gesture means; `input::touch` owns that mapping and
         // carries the per-platform gate. Capture sessions stay input-sealed:
         // a raw touch falls through and counts as a violation below.
-        #[cfg(not(any(target_os = "linux", target_os = "horizon")))]
+        #[cfg(any(not(any(target_os = "linux", target_os = "horizon")), target_env = "ohos"))]
         {
             if !shell_capture_active
                 && !hidden_run_active
@@ -3264,11 +3264,10 @@ impl ApplicationHandler for App {
                 if state.persistence.pending_load.is_some() {
                     return;
                 }
-                // Android has no Escape key to offer, so a touch skips a playing
-                // movie the way Escape does on desktop. An external mouse or
-                // trackpad still does not: its clicks stay consumed and ignored
-                // while a movie plays, exactly as on every other platform.
-                #[cfg(target_os = "android")]
+                // Touch devices have no Escape key to offer, so a touch skips a
+                // playing movie the way Escape does on desktop. An external
+                // mouse or trackpad still does not.
+                #[cfg(any(target_os = "android", target_env = "ohos"))]
                 if matches!(touch.phase, winit::event::TouchPhase::Started)
                     && state.movie_player.is_playing()
                 {
@@ -3279,6 +3278,11 @@ impl ApplicationHandler for App {
                 }
                 let in_game = *state.frontend.chrome.screen() == GameScreen::InGame;
                 let scale = state.platform.window.scale_factor();
+                // OHOS reports a scale factor of 1 while touch coordinates are
+                // surface pixels; use a tablet-sized threshold (45 px) so a
+                // resting finger does not turn a tap into a right click.
+                #[cfg(target_env = "ohos")]
+                let scale = scale.max(3.0);
                 #[cfg(target_os = "android")]
                 if route_classic {
                     let now = Instant::now();
