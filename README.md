@@ -1,15 +1,18 @@
 # HRA20K
 
-[VERA20K](https://github.com/YuriPlanet/vera20k) 的 HarmonyOS 2in1 移植，用于运行《命令与征服：红色警戒2 尤里的复仇》。
+[VERA20K](https://github.com/YuriPlanet/vera20k) 的 HarmonyOS 移植（2in1 电脑与平板），用于运行《命令与征服：红色警戒2 尤里的复仇》。
 
 ![HRA20K 应用图标](store/icon/hra20k_icon_216.png)
+
+> **平板版**：当前 `harmonyos-tablet-0.5.1` 分支基于 VERA20K 0.5.1，增加了 HarmonyOS 平板支持（已测试：MatePad Pro 13.2 / PCE-W40，HarmonyOS 7.0，API 26）。上游 [IChuJianI/HRA20K](https://github.com/IChuJianI/HRA20K) 只支持 2in1（电脑）。
 
 ## 功能
 
 - 原版主菜单、音乐与中文界面
 - 战役、遭遇战与联机大厅
-- 2in1 全屏键鼠操作
-- 导入界面：选择包含 `ra2md.mix` 与 `ra2.mix` 的游戏文件夹，复制到应用私有目录；电影包体积过大，不参与导入
+- 2in1 全屏键鼠操作；平板触控操作（点击为左键、长按为右键、拖拽为按住左键、双指平移并捏合缩放）
+- 导入界面：选择包含 `ra2md.mix` 与 `ra2.mix` 的游戏文件夹，复制到应用私有目录；电影包 `movies01.mix`、`movies02.mix`、`movmd03.mix` 可在之后单独导入补充
+- 「导入存档」也接受 mod ZIP：包根有 `mod.ini` 的压缩包会解压到 `files/Mods/<名称>/`；启动时保留 `config.toml` 中已选的 mod
 
 > 本程序不包含任何游戏文件，需要自备正版《红色警戒2：尤里的复仇》。
 
@@ -17,10 +20,19 @@
 | --- | --- | --- |
 | ![主菜单](store/promo/pc_01_mainmenu.png) | ![联机大厅](store/promo/pc_02_lobby.png) | ![游戏对战](store/promo/pc_03_battle.png) |
 
+## 平板版改动（相对上游）
+
+- `entry/src/main/module.json5`：`deviceTypes` 增加 `tablet`
+- 启动时进入全屏并隐藏系统栏
+- 触摸手势：点击 = 左键；长按 400 ms = 右键（取消/上下文）；拖拽 = 按住左键（选框、滑条）；双指平移、捏合缩放镜头
+- 不再跳过电影包；可只选一个存放三部电影的文件夹单独导入
+- 导入选择器不再设置后缀过滤（设置后文件夹会被系统隐藏）
+- 启动时只改写 `config.toml` 的 `ra2_dir` 一行，不再重写整个文件，保住已选的 mod
+
 ## 环境
 
-- HarmonyOS 7.0 及以上，API 26，仅 2in1（电脑）
-- DevEco Studio 6.0 及以上
+- HarmonyOS 7.0 及以上，API 26，2in1（电脑）与 tablet（平板）
+- DevEco Studio 6.0 及以上（或 DevEco 命令行工具）
 - Rust 工具链，目标 `aarch64-unknown-linux-ohos`
 
 ## 构建
@@ -49,6 +61,24 @@
    ```
 
    产物为 `build/outputs/default/HRA20K-default-signed.app`。
+
+### 命令行构建（Linux，不使用 DevEco Studio）
+
+编译 OHOS 目标前，把链接器与 C/C++ 工具链指向 OHOS NDK。否则 `ring` 会编出宿主目标，链接时报 `incompatible with aarch64linux`：
+
+```sh
+NDK=<SDK>/default/openharmony/native
+BIN=$NDK/llvm/bin
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=$BIN/aarch64-unknown-linux-ohos-clang
+export CC_aarch64_unknown_linux_ohos=$BIN/aarch64-unknown-linux-ohos-clang
+export CXX_aarch64_unknown_linux_ohos=$BIN/aarch64-unknown-linux-ohos-clang++
+export AR_aarch64_unknown_linux_ohos=$BIN/llvm-ar
+export RANLIB_aarch64_unknown_linux_ohos=$BIN/llvm-ranlib
+export CFLAGS_aarch64_unknown_linux_ohos="--sysroot=$NDK/sysroot"
+export CXXFLAGS_aarch64_unknown_linux_ohos="--sysroot=$NDK/sysroot"
+```
+
+之后运行上面的 `cargo build`，用 `hvigorw assembleHap ... --no-daemon` 打包，`hdc install -r <signed.hap>` 安装。
 
 ## 目录
 
@@ -80,3 +110,5 @@ VERA20K™ 是 Halvor Nikolai Rusten 的商标。HRA20K 是社区修改版，不
 ## 作者
 
 李晨 · 3093376617@qq.com
+
+平板分支改动维护：[yinguobing](https://github.com/yinguobing)
