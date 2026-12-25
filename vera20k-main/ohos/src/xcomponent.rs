@@ -150,6 +150,12 @@ const TOUCH_UP: i32 = 1;
 const TOUCH_MOVE: i32 = 2;
 const TOUCH_CANCEL: i32 = 3;
 
+/// ArkUI reports a mouse or touchpad press both as a mouse event and as a
+/// compatibility touch event. Only the touchscreen should drive the touch
+/// mapper; a pointer's compatibility touch would double every click.
+const SOURCE_TYPE_MOUSE: i32 = 1;
+const SOURCE_TYPE_TOUCHPAD: i32 = 3;
+
 const KEY_ACTION_DOWN: i32 = 0;
 const KEY_ACTION_UP: i32 = 1;
 
@@ -181,6 +187,11 @@ unsafe extern "C" {
         component: *mut OH_NativeXComponent,
         window: *const c_void,
         touch_event: *mut OH_NativeXComponent_TouchEvent,
+    ) -> i32;
+    fn OH_NativeXComponent_GetTouchEventSourceType(
+        component: *mut OH_NativeXComponent,
+        point_id: i32,
+        source_type: *mut i32,
     ) -> i32;
     fn OH_NativeXComponent_RegisterKeyEventCallback(
         component: *mut OH_NativeXComponent,
@@ -443,6 +454,19 @@ unsafe extern "C" fn on_hover_event(_component: *mut OH_NativeXComponent, is_hov
     ohos::send_event(OhosEvent::Hover(is_hover));
 }
 
+/// ArkUI also delivers a mouse or touchpad click as a compatibility touch, so
+/// the touch mapper would synthesize a second click on top of the mouse event.
+/// Ask the platform for the contact's source and let only the touchscreen
+/// through; an older platform that cannot answer keeps the touch.
+fn pointer_sourced_touch(component: *mut OH_NativeXComponent, point_id: i32) -> bool {
+    let mut source_type: i32 = 0;
+    // SAFETY: `component` and the point id come from the touch callback.
+    let status = unsafe {
+        OH_NativeXComponent_GetTouchEventSourceType(component, point_id, &mut source_type)
+    };
+    status == 0 && (source_type == SOURCE_TYPE_MOUSE || source_type == SOURCE_TYPE_TOUCHPAD)
+}
+
 /// Touch contacts are forwarded as winit touch events; the engine's touch
 /// mapper turns them into taps, long-press right clicks, select drags and
 /// two-finger pans/pinches.
@@ -475,7 +499,7 @@ unsafe extern "C" fn on_touch_event(component: *mut OH_NativeXComponent, window:
     let count = (event.num_points as usize).min(event.touch_points.len());
     let mut sent = false;
     for point in &event.touch_points[..count] {
-        if point.id < 0 {
+        if point.id < 0 || pointer_sourced_touch(component, point.id) {
             continue;
         }
         if let Some(phase) = touch_phase(point.r#type) {
@@ -489,7 +513,7 @@ unsafe extern "C" fn on_touch_event(component: *mut OH_NativeXComponent, window:
         }
     }
     // Some deliveries report the action only at the event level.
-    if !sent && event.id >= 0 {
+    if !sent && event.id >= 0 && !pointer_sourced_touch(component, event.id) {
         if let Some(phase) = touch_phase(event.r#type) {
             ohos::send_event(OhosEvent::Touch {
                 id: event.id as u64,

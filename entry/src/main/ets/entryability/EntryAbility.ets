@@ -48,13 +48,23 @@ export default class EntryAbility extends UIAbility {
       hilog.error(DOMAIN, 'testTag', 'Failed to set window background: %{public}s', JSON.stringify(err));
     }
 
+    // Force landscape orientation for the main window.
+    try {
+      windowStage.getMainWindowSync().setPreferredOrientation(window.Orientation.LANDSCAPE)
+        .catch((error: BusinessError) => {
+          hilog.error(DOMAIN, 'testTag', 'Failed to set orientation. Cause: %{public}s', error.message);
+        });
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to set orientation: %{public}s', JSON.stringify(err));
+    }
+
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;
       }
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
-      windowStage.getMainWindowSync().setWindowTitle('HRA20K').catch((error: BusinessError) => {
+      windowStage.getMainWindowSync().setWindowTitle('红色警戒2').catch((error: BusinessError) => {
         hilog.error(DOMAIN, 'testTag', 'Failed to set the window title. Cause: %{public}s', error.message);
       });
     });

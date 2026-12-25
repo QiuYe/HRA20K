@@ -1,10 +1,13 @@
 import { bundleManager, common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { window } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { GameImport, prepareGameFiles } from '../components/GameImport';
 import { runFileOp, FileOpResult } from '../components/FileOps';
+
+const DOMAIN = 0x0000;
 
 @Entry
 @Component
@@ -20,6 +23,8 @@ struct Index {
   private mainWindow: window.Window | undefined = undefined;
   private watchTimer: number = -1;
   private windowActive: boolean = true;
+  private keepScreenTimer: number = -1;
+  private keepScreenOn: boolean = false;
   private blurRetry: number = -1;
   private blurRetryB: number = -1;
   private focusRetryA: number = -1;
@@ -59,6 +64,10 @@ struct Index {
       this.watchTimer = -1;
     }
     this.clearFocusTimers();
+    if (this.keepScreenTimer >= 0) {
+      clearTimeout(this.keepScreenTimer);
+      this.keepScreenTimer = -1;
+    }
   }
 
   // The native engine has no LANG in this sandbox, so the page publishes the
@@ -124,9 +133,11 @@ struct Index {
         mainWindow.on('windowEvent', (event: window.WindowEventType) => {
           if (event === window.WindowEventType.WINDOW_ACTIVE) {
             this.windowActive = true;
+            this.noteUserActivity();
             this.restoreSurfaceFocus();
           } else if (event === window.WindowEventType.WINDOW_INACTIVE) {
             this.windowActive = false;
+            this.releaseKeepScreenOn();
           }
         });
       } catch {
@@ -140,8 +151,50 @@ struct Index {
       } catch {
       }
       this.enterFullScreen(mainWindow);
+      // A launch counts as user activity: the screen stays on until five
+      // idle minutes have passed since the last input.
+      this.noteUserActivity();
     }).catch(() => {
     });
+  }
+
+  // The screen is kept on while the player is active; after five idle
+  // minutes the system's own screen-off setting takes over again.
+  private noteUserActivity(): void {
+    if (this.exiting) {
+      return;
+    }
+    this.setKeepScreenOn(true);
+    if (this.keepScreenTimer >= 0) {
+      clearTimeout(this.keepScreenTimer);
+    }
+    this.keepScreenTimer = setTimeout(() => {
+      this.keepScreenTimer = -1;
+      this.setKeepScreenOn(false);
+    }, 5 * 60 * 1000);
+  }
+
+  private releaseKeepScreenOn(): void {
+    if (this.keepScreenTimer >= 0) {
+      clearTimeout(this.keepScreenTimer);
+      this.keepScreenTimer = -1;
+    }
+    this.setKeepScreenOn(false);
+  }
+
+  private setKeepScreenOn(keep: boolean): void {
+    const mainWindow = this.mainWindow;
+    if (!mainWindow || this.keepScreenOn === keep) {
+      return;
+    }
+    this.keepScreenOn = keep;
+    try {
+      mainWindow.setWindowKeepScreenOn(keep).catch((error: BusinessError) => {
+        hilog.error(DOMAIN, 'testTag', 'Failed to set keep screen on. Cause: %{public}s', error.message);
+      });
+    } catch (error) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to set keep screen on: %{public}s', JSON.stringify(error));
+    }
   }
 
   // The manifest declares the same; doing it at runtime as well keeps the
@@ -435,6 +488,7 @@ struct Index {
       clearInterval(this.watchTimer);
       this.watchTimer = -1;
     }
+    this.releaseKeepScreenOn();
     const context = this.getUIContext().getHostContext();
     if (context) {
       (context as common.UIAbilityContext).terminateSelf().catch(() => {
@@ -458,9 +512,16 @@ struct Index {
             this.recoverSurfaceFocus();
           })
           .onMouse((event: MouseEvent) => {
+            this.noteUserActivity();
             if (event.action === MouseAction.Press) {
               this.focusSurfaceNow();
             }
+          })
+          .onTouch(() => {
+            this.noteUserActivity();
+          })
+          .onKeyEvent(() => {
+            this.noteUserActivity();
           })
           .onAppear(() => {
             setTimeout(() => {
